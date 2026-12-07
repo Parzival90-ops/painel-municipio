@@ -12,9 +12,10 @@
   --page: #f9f9f7; --surface-1: #fcfcfb; --surface-2: #f2f1ed; --text-primary: #0b0b0b; --text-secondary: #52514e; --muted: #898781;
   --grid: #e1e0d9; --border: rgba(11,11,11,0.10);
   --accent: #82d1ef; --on-accent: #0b0b0b; --accent-2: #bfe7f7; --link: #1a5fb4;
-  --s-garantida: #0ca30c; --s-alcancavel: #4a90e2; --s-depende: #d03b3b; --s-inviavel: #b58ee0; --s-critico: #f28b82; --s-risco: #fab219;
+  --s-garantida: #0ca30c; --s-alcancavel: #4a90e2; --s-depende: #d03b3b; --s-inviavel: #7b1e3a; --s-critico: #f28b82; --s-risco: #fab219;
   /* as cinco cores das atividades */
   --c-verde: #0ca30c; --c-amarelo: #fab219; --c-vermelho: #d03b3b; --c-azul: #4a90e2; --c-azulclaro: #a9dcf7; --c-cinza: #c3c2b7;
+  --c-semacesso: var(--c-cinza); --c-aidentificar: var(--c-cinza);   /* sem fonte: mesmo cinza, separado por motivo */
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -59,6 +60,7 @@ button:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visib
 .ficha-topo .nome { font-size: 24px; font-weight: 700; }
 .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px 2px 3px; background: var(--surface-1); white-space: nowrap; }
 .ic { display: inline-flex; width: 18px; height: 18px; border-radius: 50%; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #0b0b0b; flex: none; }
+.ic[style*="s-inviavel"] { color: #fff !important; }  /* ✕ branco sobre o vinho de Dificuldades na entrega */
 /* legenda com contagem: uma caixa por cor */
 .legenda { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
 @media (max-width: 760px) { .legenda { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -178,7 +180,7 @@ footer { max-width: 1080px; margin: 0 auto; padding-block: 0 28px; padding-left:
 <script>
 fetch("dados.json?t=" + Date.now(), { cache: "no-store" })
   .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
-  .then((t) => { document.getElementById("dados").textContent = t; const s = document.createElement("script"); s.src = "app.js?v=27147098ad"; document.body.append(s); })
+  .then((t) => { document.getElementById("dados").textContent = t; const s = document.createElement("script"); s.src = "app.js?v=99a0b8327d"; document.body.append(s); })
   .catch((e) => { document.querySelector("main").innerHTML = '<section class="card"><p>Não foi possível carregar os dados do painel (' + e.message + '). Recarregue a página.</p></section>'; });
 </script>
 </body>

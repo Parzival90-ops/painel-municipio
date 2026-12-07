@@ -14,9 +14,10 @@
   const folga = (s) => s[1] + 2 * (s[3] + s[4]) - s[2];
   function riscoArea(s, a) {
     if (!s || s[0] === "Dificuldades na entrega" || s[0] === "Garantido") return null;
-    const lim = (AREAS[a] || {}).max_zeros, f = folga(s), zero = lim != null && lim > 0 && s[5] === lim;
-    if (f <= 0) return "critico";
-    return f <= 1 || zero ? "risco" : null;
+    if (s[0] === "Atenção pendências") return "critico";   // só alcança o mínimo validando pendências (ADR 0100; selo/certificacao.py)
+    const lim = (AREAS[a] || {}).max_zeros || 0, margem = folga(s), z = s[5];
+    if (margem <= 0 || (lim > 0 && z === lim)) return "critico";
+    return margem < 2 || z >= 1 ? "risco" : null;
   }
   const sitArea = (s, a) => { const r = riscoArea(s, a); return r ? (r === "critico" ? "Atenção máxima" : "Atenção") : s[0]; };
   const sitMunicipio = (m) => { if (m.sg === "Dificuldades na entrega") return m.sg; const rs = Object.entries(m.s).map(([a, s]) => riscoArea(s, a)).filter(Boolean); return rs.includes("critico") ? "Atenção máxima" : rs.length ? "Atenção" : m.sg; };
@@ -27,25 +28,41 @@
   // ---------- As cores ----------
   const COR = {
     verde: { nome: "Entregue", ic: "✓", d: "registrada como entregue (no prazo ou com atraso)" },
-    amarelo: { nome: "Aguardando", ic: "!", d: "prazo encerrado, entrega ainda sem registro definitivo" },
-    vermelho: { nome: "Entrega não identificada", ic: "✕", d: "prazo encerrado e registro negativo: tarefa zerada" },
+    amarelo: { nome: "Aguardando", ic: "!", d: "prazo encerrado, entrega identificada ainda sem registro definitivo (aguardando validação, em análise)" },
+    vermelho: { nome: "Entrega não identificada", ic: "✕", d: "prazo encerrado, registro negativo ou sem entrega identificada (“Não”): tarefa zerada; reavaliada se a entrega aparecer nas fontes" },
     azul: { nome: "No prazo, em andamento", ic: "…", d: "prazo aberto e o município já informou o que falta" },
     azulclaro: { nome: "Próxima entrega", ic: "→", d: "vence numa das duas próximas janelas de entrega, ainda sem dado" },
     cinza: { nome: "Prazo futuro", ic: "◷", d: "prazo aberto, sem nenhum dado de entrega" },
+    semacesso: { nome: "Sem acesso aos dados", ic: "∅", d: "prazo encerrado, a base da entrega não é acessível (ex.: Educa e-SUS); sem registro definitivo" },
+    aidentificar: { nome: "Fonte oficial a identificar", ic: "?", d: "prazo encerrado, fonte oficial da entrega ainda não identificada; sem registro definitivo" },
   };
-  const ORDEM = ["verde", "amarelo", "vermelho", "azul", "azulclaro", "cinza"];
+  const ORDEM = ["verde", "amarelo", "vermelho", "azul", "azulclaro", "cinza", "semacesso", "aidentificar"];
+  // entrega sem fonte (regras/cobertura_entregas.csv): o que seria "Aguardando" fica cinza, separado por motivo (gestor, 28/11/2026)
+  const SEM_FONTE = { "sem acesso": "semacesso", "a identificar": "aidentificar" };
   const fmtData = (iso) => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4) : "sem prazo";
   const isoDe = (br) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(br || ""); return m ? m[3] + "-" + m[2] + "-" + m[1] : null; };
   const dias = (iso) => Math.round((Date.parse(iso) - Date.parse(HOJE)) / 864e5);
   // rotulos: [texto, situação do rótulo (ok|parcial|zero|analise|vazio), pontos]
+  // tarefa da PCJ entregue (4º item do registro) ao lado do rótulo: "Aguardando validação · tarefa 4.10 (…)" (gestor, 27/11/2026)
   function registro(m, i) {
+    const x = registroBase(m, i), r = m.e[i], sf = SEM_FONTE[D.entregas[i].sf];
+    if (sf && x.cor === "amarelo") x.cor = sf;
+    if (r !== -1 && r[3] && x.rot) x.rot += " · " + r[3];
+    return x;
+  }
+  function registroBase(m, i) {
     const e = D.entregas[i], r = m.e[i], vencida = !!(e.iso && e.iso < HOJE);
     if (r === -1 || D.rotulos[r[0]][1] === "vazio") {
       const semCol = r === -1 || (vencida && D.nao_acompanhadas[m.uf].includes(e.id));
+      // "Não": vencida, vazia, com fonte aplicada (coluna acompanhada e fora de sem_fonte) = zero (gestor, 30/11/2026; ADR 0051)
+      if (vencida && !semCol && !SEM_FONTE[e.sf]) return { cor: "vermelho", rot: "Não", pts: 0, data: r[1], obs: "prazo encerrado, sem entrega identificada" };
       return { cor: vencida ? "amarelo" : naJanela(e) ? "azulclaro" : "cinza", rot: "", data: r === -1 ? "" : r[1], obs: vencida ? (semCol ? "não acompanhada pela planilha" : "sem registro na planilha") : "" };
     }
     const [t, st, pts] = D.rotulos[r[0]];
-    if (st === "ok" || st === "parcial") return { cor: "verde", rot: t, pts, data: r[1], obs: st === "parcial" ? "entregue com atraso (1 ponto)" : "" };
+    if (st === "ok" || st === "parcial") {
+      const dl = st === "parcial" && D.delib && D.delib[e.id] ? " · ⚠ Deliberação UNICEF (não admite atraso; pontuação mantida até nova ordem)" : "";
+      return { cor: "verde", rot: t, pts, data: r[1], obs: (st === "parcial" ? "entregue com atraso (1 ponto)" : "") + dl };
+    }
     if (!vencida) return { cor: "azul", rot: t, data: r[1], obs: "" };          // movimentação antes do prazo (inclusive registro negativo)
     if (st === "zero") return { cor: "vermelho", rot: t, pts: 0, data: r[1], obs: "" };
     // justificativa da sinalização: "aguardando definição" para as de espera (Aguardando validação/aprovação/informação…), gestor 18/11/2026
@@ -92,7 +109,7 @@
   const hesc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   // Coluna "Entregue em": desligada até os dados recebidos trazerem a data de entrega (gestor, 17/11/2026)
   const RELATORIO_COM_DATA_ENTREGA = false;
-  const COR_HEX = { verde: "#0ca30c", amarelo: "#fab219", vermelho: "#d03b3b", azul: "#4a90e2", azulclaro: "#a9dcf7", cinza: "#c3c2b7" };
+  const COR_HEX = { verde: "#0ca30c", amarelo: "#fab219", vermelho: "#d03b3b", azul: "#4a90e2", azulclaro: "#a9dcf7", cinza: "#c3c2b7", semacesso: "#c3c2b7", aidentificar: "#c3c2b7" };
   function relatorioMunicipio(m) {
     const idx = D.entregas.map((e, i) => i), regs = idx.map((i) => registro(m, i)), ent = (i) => D.entregas[i];
     const feitas = idx.filter((i) => regs[i].cor === "verde").sort((a, b) => (ent(a).iso || "9").localeCompare(ent(b).iso || "9"));
@@ -103,7 +120,7 @@
     const tabelaVencidas = (lista, vazio) => lista.length ? `<table class="feitas"><colgroup><col class="c1"><col class="cdd"><col class="c2"><col><col class="c4"></colgroup><thead><tr><th>Prazo</th><th>Dados do dia</th><th>Área</th><th>Atividade</th><th>Registro</th></tr></thead><tbody>${lista.map(linhaVencida).join("")}</tbody></table>` : `<p class="resumo">${vazio}</p>`;
     const proximas = idx.filter((i) => regs[i].cor !== "verde" && ent(i).iso && ent(i).iso >= HOJE).sort((a, b) => ent(a).iso.localeCompare(ent(b).iso) || a - b);
     const area = (id) => { const c = (AREAS[id] || {}).cor || "#898781"; return `<span class="area" style="border-color:${c};background:${c}1f"><i style="background:${c}"></i>${hesc(id)}</span>`; };
-    const pilula = (cor, txt) => `<span class="pil" style="background:${COR_HEX[cor]}${cor === "azulclaro" || cor === "cinza" ? "" : "26"};border-color:${COR_HEX[cor]}"><b style="background:${COR_HEX[cor]}">${COR[cor].ic}</b>${hesc(txt)}</span>`;
+    const pilula = (cor, txt) => `<span class="pil" style="background:${COR_HEX[cor]}${cor === "azulclaro" || cor === "cinza" || cor === "semacesso" || cor === "aidentificar" ? "" : "26"};border-color:${COR_HEX[cor]}"><b style="background:${COR_HEX[cor]}">${COR[cor].ic}</b>${hesc(txt)}</span>`;
     const comData = RELATORIO_COM_DATA_ENTREGA && feitas.some((i) => regs[i].data);
     const linhaFeita = (i) => `<tr style="--c:${COR_HEX.verde}"><td class="data">${hesc(fmtData(ent(i).iso))}</td><td class="dd">${hesc(dadoDoDia(i))}</td><td>${area(ent(i).area)}</td><td>${hesc(ent(i).nome)}</td><td>${pilula("verde", regs[i].rot || "Entregue")}${regs[i].obs ? `<div class="obs">${hesc(regs[i].obs)}</div>` : ""}</td>${comData ? `<td>${hesc(regs[i].data || "—")}</td>` : ""}</tr>`;
     const porData = (lista) => { let blocos = "", ult = null;
@@ -135,8 +152,8 @@
       <div class="chips">${resumo}</div>
       <h2 class="feitas">✓ Entregas feitas (${feitas.length})</h2>${feitas.length ? `<table class="feitas"><colgroup><col class="c1"><col class="cdd"><col class="c2"><col><col class="c4">${comData ? '<col class="c5">' : ""}</colgroup><thead><tr><th>Prazo</th><th>Dados do dia</th><th>Área</th><th>Atividade</th><th>Registro</th>${comData ? "<th>Entregue em</th>" : ""}</tr></thead><tbody>${feitas.map(linhaFeita).join("")}</tbody></table>` : "<p>Nenhuma entrega registrada até agora.</p>"}
       <h2 class="prox">→ Próximas entregas (${proxJan.length})</h2><p class="resumo">Atividades das duas próximas janelas de entrega${JANELAS.length ? " (" + JANELAS.map(fmtData).join(" e ") + ")" : ""}, organizadas por data.</p>${porData(proxJan) || "<p class=\"resumo\">Não há entregas nas próximas janelas.</p>"}
-      <h2 class="dif">✕ Dificuldades na entrega (${dificuldade.length})</h2><p class="resumo">Prazo encerrado e entrega não identificada: registro negativo na planilha (tarefa zerada).</p>${tabelaVencidas(dificuldade, "Nenhuma entrega com dificuldade.")}
-      <h2 class="pend">! Aguardando (${pendentes.length})</h2><p class="resumo">Prazo encerrado, ainda sem registro definitivo na planilha (aguardando definição, em análise, faltando algo ou sem registro). Ainda podem pontuar.</p>${tabelaVencidas(pendentes, "Nenhuma atividade aguardando.")}
+      <h2 class="dif">✕ Dificuldades na entrega (${dificuldade.length})</h2><p class="resumo">Prazo encerrado e entrega não identificada: registro negativo ou célula vazia (“Não”), contada como tarefa zerada. Se a entrega aparecer nas fontes, é reavaliada pela data (no prazo ou com atraso).</p>${tabelaVencidas(dificuldade, "Nenhuma entrega com dificuldade.")}
+      <h2 class="pend">! Aguardando (${pendentes.length})</h2><p class="resumo">Prazo encerrado, entrega identificada ainda sem registro definitivo (aguardando validação, em análise ou faltando algo), ou entrega não acompanhada pela planilha. Ainda podem pontuar.</p>${tabelaVencidas(pendentes, "Nenhuma atividade aguardando.")}
       <h2 class="fut">◷ Prazo futuro (${futuro.length})</h2><p class="resumo">Atividades com prazo mais adiante, organizadas por data.</p>${porData(futuro) || "<p class=\"resumo\">Não há outras entregas a vencer.</p>"}
       <p class="aviso">${hesc(D.meta.rodape)}</p></main></body></html>`;
     abrirRelatorio("relatorio_" + m.n.replace(/\s+/g, "_") + "_" + m.uf + ".html", doc);
