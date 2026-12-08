@@ -29,7 +29,7 @@
   const COR = {
     verde: { nome: "Entregue", ic: "✓", d: "registrada como entregue (no prazo ou com atraso)" },
     amarelo: { nome: "Aguardando", ic: "!", d: "prazo encerrado, entrega identificada ainda sem registro definitivo (aguardando validação, em análise)" },
-    vermelho: { nome: "Entrega não identificada", ic: "✕", d: "prazo encerrado, registro negativo ou sem entrega identificada (“Não”): tarefa zerada; reavaliada se a entrega aparecer nas fontes" },
+    vermelho: { nome: "Não comprovada", ic: "✕", d: "prazo encerrado, registro negativo ou sem entrega identificada (“Não”): entrega não comprovada; reavaliada se a entrega aparecer nas fontes" },
     azul: { nome: "No prazo, em andamento", ic: "…", d: "prazo aberto e o município já informou o que falta" },
     azulclaro: { nome: "Próxima entrega", ic: "→", d: "vence numa das duas próximas janelas de entrega, ainda sem dado" },
     cinza: { nome: "Prazo futuro", ic: "◷", d: "prazo aberto, sem nenhum dado de entrega" },
@@ -152,7 +152,7 @@
       <div class="chips">${resumo}</div>
       <h2 class="feitas">✓ Entregas feitas (${feitas.length})</h2>${feitas.length ? `<table class="feitas"><colgroup><col class="c1"><col class="cdd"><col class="c2"><col><col class="c4">${comData ? '<col class="c5">' : ""}</colgroup><thead><tr><th>Prazo</th><th>Dados do dia</th><th>Área</th><th>Atividade</th><th>Registro</th>${comData ? "<th>Entregue em</th>" : ""}</tr></thead><tbody>${feitas.map(linhaFeita).join("")}</tbody></table>` : "<p>Nenhuma entrega registrada até agora.</p>"}
       <h2 class="prox">→ Próximas entregas (${proxJan.length})</h2><p class="resumo">Atividades das duas próximas janelas de entrega${JANELAS.length ? " (" + JANELAS.map(fmtData).join(" e ") + ")" : ""}, organizadas por data.</p>${porData(proxJan) || "<p class=\"resumo\">Não há entregas nas próximas janelas.</p>"}
-      <h2 class="dif">✕ Dificuldades na entrega (${dificuldade.length})</h2><p class="resumo">Prazo encerrado e entrega não identificada: registro negativo ou célula vazia (“Não”), contada como tarefa zerada. Se a entrega aparecer nas fontes, é reavaliada pela data (no prazo ou com atraso).</p>${tabelaVencidas(dificuldade, "Nenhuma entrega com dificuldade.")}
+      <h2 class="dif">✕ Dificuldades na entrega (${dificuldade.length})</h2><p class="resumo">Prazo encerrado e entrega não identificada: registro negativo ou célula vazia (“Não”), contada como entrega não comprovada. Se a entrega aparecer nas fontes, é reavaliada pela data (no prazo ou com atraso).</p>${tabelaVencidas(dificuldade, "Nenhuma entrega com dificuldade.")}
       <h2 class="pend">! Aguardando (${pendentes.length})</h2><p class="resumo">Prazo encerrado, entrega identificada ainda sem registro definitivo (aguardando validação, em análise ou faltando algo), ou entrega não acompanhada pela planilha. Ainda podem pontuar.</p>${tabelaVencidas(pendentes, "Nenhuma atividade aguardando.")}
       <h2 class="fut">◷ Prazo futuro (${futuro.length})</h2><p class="resumo">Atividades com prazo mais adiante, organizadas por data.</p>${porData(futuro) || "<p class=\"resumo\">Não há outras entregas a vencer.</p>"}
       <p class="aviso">${hesc(D.meta.rodape)}</p></main></body></html>`;
