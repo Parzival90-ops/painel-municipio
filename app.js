@@ -25,14 +25,18 @@
   // ---------- Duas próximas janelas de entrega: as duas próximas datas de prazo a partir de hoje (gestor, 17/11/2026) ----------
   const JANELAS = [...new Set(D.entregas.map((e) => e.iso).filter((iso) => iso && iso >= HOJE))].sort().slice(0, 2);
   const naJanela = (e) => JANELAS.includes(e.iso);
+  // Trava de 3 meses (gestor, 09/12/2026): entrega de prazo aberto a mais de janela_pendencia_dias (90) do prazo fica cinza e fora
+  // da Visão geral, com ou sem sinalização; o "OK" antes do prazo aparece como "Aguardando validação" (só exibição, pontos não mudam)
+  const JANELA_DIAS = D.meta.janela_dias || 90;
+  const foraDaTrava = (e) => !!(e.iso && e.iso >= HOJE && dias(e.iso) > JANELA_DIAS);
   // ---------- As cores ----------
   const COR = {
     verde: { nome: "Entregue", ic: "✓", d: "registrada como entregue (no prazo ou com atraso)" },
-    amarelo: { nome: "Aguardando", ic: "!", d: "prazo encerrado, entrega identificada ainda sem registro definitivo (aguardando validação, em análise)" },
+    amarelo: { nome: "Aguardando", ic: "!", d: "entrega identificada ainda sem registro definitivo: aguardando validação (inclusive o “OK” registrado antes do prazo) ou em análise" },
     vermelho: { nome: "Não comprovada", ic: "✕", d: "prazo encerrado, registro negativo ou sem entrega identificada (“Não”): entrega não comprovada; reavaliada se a entrega aparecer nas fontes" },
     azul: { nome: "No prazo, em andamento", ic: "…", d: "prazo aberto e o município já informou o que falta" },
     azulclaro: { nome: "Próxima entrega", ic: "→", d: "vence numa das duas próximas janelas de entrega, ainda sem dado" },
-    cinza: { nome: "Prazo futuro", ic: "◷", d: "prazo aberto, sem nenhum dado de entrega" },
+    cinza: { nome: "Prazo futuro", ic: "◷", d: "prazo a mais de 3 meses, com ou sem sinalização (aparece quando faltarem até 3 meses), ou prazo aberto sem nenhum dado de entrega" },
     semacesso: { nome: "Sem acesso aos dados", ic: "∅", d: "prazo encerrado, a base da entrega não é acessível (ex.: Educa e-SUS); sem registro definitivo" },
     aidentificar: { nome: "Fonte oficial a identificar", ic: "?", d: "prazo encerrado, fonte oficial da entrega ainda não identificada; sem registro definitivo" },
   };
@@ -46,12 +50,16 @@
   // tarefa da PCJ entregue (4º item do registro) ao lado do rótulo: "Aguardando validação · tarefa 4.10 (…)" (gestor, 27/11/2026)
   function registro(m, i) {
     const x = registroBase(m, i), r = m.e[i], sf = SEM_FONTE[D.entregas[i].sf];
-    if (sf && x.cor === "amarelo") x.cor = sf;
+    if (sf && x.cor === "amarelo" && !x.antecipada) x.cor = sf;
     if (r !== -1 && r[3] && x.rot) x.rot += " · " + r[3];
     return x;
   }
   function registroBase(m, i) {
     const e = D.entregas[i], r = m.e[i], vencida = !!(e.iso && e.iso < HOJE);
+    if (!vencida && foraDaTrava(e)) {
+      const t = r === -1 || D.rotulos[r[0]][1] === "vazio" ? "" : D.rotulos[r[0]][0];
+      return { cor: "cinza", rot: t, data: r === -1 ? "" : r[1], obs: "prazo a mais de 3 meses: aparece a partir de " + fmtData(new Date(Date.parse(e.iso) - JANELA_DIAS * 864e5).toISOString().slice(0, 10)) };
+    }
     if (r === -1 || D.rotulos[r[0]][1] === "vazio") {
       const semCol = r === -1 || (vencida && D.nao_acompanhadas[m.uf].includes(e.id));
       // "Não": vencida, vazia, com fonte aplicada (coluna acompanhada e fora de sem_fonte) = zero (gestor, 30/11/2026; ADR 0051)
@@ -59,10 +67,13 @@
       return { cor: vencida ? "amarelo" : naJanela(e) ? "azulclaro" : "cinza", rot: "", data: r === -1 ? "" : r[1], obs: vencida ? (semCol ? "não acompanhada pela planilha" : "sem registro na planilha") : "" };
     }
     const [t, st, pts] = D.rotulos[r[0]];
+    if ((st === "ok" || st === "parcial") && !vencida)
+      return { cor: "amarelo", rot: t, data: r[1], obs: "aguardando validação: registrada antes do prazo", antecipada: true };
     if (st === "ok" || st === "parcial") {
       const dl = st === "parcial" && D.delib && D.delib[e.id] ? " · ⚠ Deliberação UNICEF (não admite atraso; pontuação mantida até nova ordem)" : "";
       return { cor: "verde", rot: t, pts, data: r[1], obs: (st === "parcial" ? "entregue com atraso (1 ponto)" : "") + dl };
     }
+    if (!vencida && /^aguardando valida/i.test(t)) return { cor: "amarelo", rot: t, data: r[1], obs: "aguardando validação, antes do prazo", antecipada: true };
     if (!vencida) return { cor: "azul", rot: t, data: r[1], obs: "" };          // movimentação antes do prazo (inclusive registro negativo)
     if (st === "zero") return { cor: "vermelho", rot: t, pts: 0, data: r[1], obs: "" };
     // justificativa da sinalização: "aguardando definição" para as de espera (Aguardando validação/aprovação/informação…), gestor 18/11/2026
@@ -113,7 +124,7 @@
   function relatorioMunicipio(m) {
     const idx = D.entregas.map((e, i) => i), regs = idx.map((i) => registro(m, i)), ent = (i) => D.entregas[i];
     const feitas = idx.filter((i) => regs[i].cor === "verde").sort((a, b) => (ent(a).iso || "9").localeCompare(ent(b).iso || "9"));
-    const pendentes = idx.filter((i) => regs[i].cor === "amarelo").sort((a, b) => (ent(a).iso || "9").localeCompare(ent(b).iso || "9"));
+    const pendentes = idx.filter((i) => regs[i].cor === "amarelo" && !regs[i].antecipada).sort((a, b) => (ent(a).iso || "9").localeCompare(ent(b).iso || "9"));
     const dificuldade = idx.filter((i) => regs[i].cor === "vermelho").sort((a, b) => (ent(a).iso || "9").localeCompare(ent(b).iso || "9"));
     const dadoDoDia = (i) => { const r = m.e[i], d = r !== -1 && r[2] ? r[2] : ((D.dados_do_dia[m.uf] || {})[D.entregas[i].id] ? fmtData((D.dados_do_dia[m.uf] || {})[D.entregas[i].id]) : ""); return d || "—"; };
     const linhaVencida = (i) => { const r = regs[i]; return `<tr style="--c:${COR_HEX[r.cor]}"><td class="data">${hesc(fmtData(ent(i).iso))}</td><td class="dd">${hesc(dadoDoDia(i))}</td><td>${area(ent(i).area)}</td><td>${hesc(ent(i).nome)}</td><td>${pilula(r.cor, r.rot || COR[r.cor].nome)}${r.obs ? `<div class="obs">${hesc(r.obs)}</div>` : ""}</td></tr>`; };
