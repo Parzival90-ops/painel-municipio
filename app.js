@@ -81,6 +81,33 @@
   }
   const bolinha = (cor) => el("span", { class: "ic", style: `background:var(--c-${cor})`, "aria-hidden": "true" }, COR[cor].ic);
 
+  // ---------- Entregas para tratar com o município (gestor, 16/12/2026) ----------
+  // Seleção por município, guardada só neste navegador (localStorage); com "Mostrar só as selecionadas" ligado, a ficha, as duas
+  // abas e os dois botões de impressão passam a mostrar apenas as entregas selecionadas. Só exibição: situação e pontos não mudam.
+  const SEL = { modo: false, so: false, ids: new Set() };
+  const chaveSel = (cod) => "selo-tratar-" + cod;
+  function carregarSel(cod) {
+    let ids = []; try { ids = JSON.parse(localStorage.getItem(chaveSel(cod)) || "[]"); } catch (e) {}
+    const validos = new Set(D.entregas.map((e) => e.id));
+    SEL.ids = new Set((Array.isArray(ids) ? ids : []).filter((id) => validos.has(id)));
+    if (!SEL.ids.size) SEL.so = false;
+  }
+  function guardarSel(cod) { try { if (SEL.ids.size) localStorage.setItem(chaveSel(cod), JSON.stringify([...SEL.ids])); else localStorage.removeItem(chaveSel(cod)); } catch (e) {} }
+  const selecionada = (i) => SEL.ids.has(D.entregas[i].id);
+  const visivel = (i) => !SEL.so || selecionada(i);
+  function alternarSel(i) {
+    const id = D.entregas[i].id;
+    if (SEL.ids.has(id)) SEL.ids.delete(id); else SEL.ids.add(id);
+    if (!SEL.ids.size) SEL.so = false;
+    guardarSel(estado.cod); render();
+  }
+  const marcaSel = () => el("span", { class: "marca-sel" }, "★ Tratar");
+  // Visão geral: um quadro por atividade, em ordem de prazo, sem as de prazo futuro sem dado (cinza); com o filtro ligado,
+  // todas as selecionadas, inclusive as cinza escolhidas na aba Por área
+  const listaGeral = (regs) => D.entregas.map((e, i) => i).filter((i) => SEL.so ? selecionada(i) : regs[i].cor !== "cinza")
+    .sort((a, b) => (D.entregas[a].iso || "9999").localeCompare(D.entregas[b].iso || "9999") || a - b);
+  const recorteTxt = () => SEL.so ? SEL.ids.size + " entrega" + (SEL.ids.size === 1 ? "" : "s") + " selecionada" + (SEL.ids.size === 1 ? "" : "s") + " para tratar com o município (de " + D.entregas.length + ")" : "";
+
   // ---------- Guia, notas do gestor e notícias ----------
   const paginas = (txt) => { const ps = (txt || "").split(/[;,]/).map((p) => p.trim()).filter((p) => /^\d+$/.test(p)); return ps.length ? el("span", null, "(Guia Metodológico v3, ", ...ps.flatMap((p, k) => [k ? ", " : "", el("a", { href: D.meta.guia_pdf + "#page=" + p, target: "_blank", rel: "noopener" }, "p. " + p)]), ")") : null; };
 
@@ -88,12 +115,13 @@
     const e = D.entregas[i], r = registro(m, i), d = e.iso ? dias(e.iso) : null;
     const quando = d == null ? "" : d < 0 ? "prazo encerrado" : d === 0 ? "vence hoje" : "faltam " + d + " dias";
     const sub = [r.rot ? "“" + r.rot + "”" : "", r.obs, r.data ? (/^\d{2}\/\d{2}\/\d{4}$/.test(r.data) ? "entregue em " + r.data : r.data.toLowerCase()) : ""].filter(Boolean).join(" · ");
-    const det = el("details", { class: "ent", style: `--cor:var(--c-${r.cor})` },
+    const det = el("details", { class: "ent" + (selecionada(i) ? " sel" : ""), style: `--cor:var(--c-${r.cor})` },
       el("summary", null,
         el("span", { class: "st" }, bolinha(r.cor), COR[r.cor].nome),
-        el("span", { class: "nome-ent" }, comArea ? el("strong", null, e.area + " · ") : null, e.nome, sub ? el("span", { class: "rot" }, sub) : null),
+        el("span", { class: "nome-ent" }, comArea ? el("strong", null, e.area + " · ") : null, e.nome, " ", marcaSel(), sub ? el("span", { class: "rot" }, sub) : null),
         el("span", { class: "prazo" }, fmtData(e.iso), el("small", null, quando)),
         el("span", { class: "seta", "aria-hidden": "true" }, "›")));
+    det.firstChild.addEventListener("click", (ev) => { if (SEL.modo) { ev.preventDefault(); alternarSel(i); } });
     det.addEventListener("toggle", () => { if (det.open && det.children.length === 1) det.append(detalhe(m, e, r)); });
     return det;
   }
@@ -122,7 +150,7 @@
   const RELATORIO_COM_DATA_ENTREGA = false;
   const COR_HEX = { verde: "#0ca30c", amarelo: "#fab219", vermelho: "#d03b3b", azul: "#4a90e2", azulclaro: "#a9dcf7", cinza: "#c3c2b7", semacesso: "#c3c2b7", aidentificar: "#c3c2b7" };
   function relatorioMunicipio(m) {
-    const idx = D.entregas.map((e, i) => i), regs = idx.map((i) => registro(m, i)), ent = (i) => D.entregas[i];
+    const regs = D.entregas.map((e, i) => registro(m, i)), idx = D.entregas.map((e, i) => i).filter(visivel), ent = (i) => D.entregas[i];
     const feitas = idx.filter((i) => regs[i].cor === "verde").sort((a, b) => (ent(a).iso || "9").localeCompare(ent(b).iso || "9"));
     const pendentes = idx.filter((i) => regs[i].cor === "amarelo" && !regs[i].antecipada).sort((a, b) => (ent(a).iso || "9").localeCompare(ent(b).iso || "9"));
     const dificuldade = idx.filter((i) => regs[i].cor === "vermelho").sort((a, b) => (ent(a).iso || "9").localeCompare(ent(b).iso || "9"));
@@ -159,7 +187,7 @@
       .resumo{font-size:13px;color:#52514e} .aviso{font-size:11px;color:#52514e;margin-top:22px} .barra{position:sticky;top:0;background:#f9f9f7;padding:8px 28px;border-bottom:1px solid #e1e0d9;z-index:1}
       .barra button{font:inherit;padding:6px 12px;border-radius:8px;border:1px solid #1cabe2;background:#fff;cursor:pointer} @media print{.barra{display:none} tr{break-inside:avoid} h3{break-after:avoid}}
       </style></head><body><div class="barra"><button onclick="print()">🖨 Imprimir / salvar em PDF</button></div>
-      <header>${(document.querySelector(".marcas") || { outerHTML: "" }).outerHTML}<h1>${hesc(m.n)} (${hesc(UF_NOME[m.uf])}) — Selo UNICEF 2025-2028</h1><div class="sit">Situação na simulação: ${hesc(sitMunicipio(m))}</div><div class="m">${hesc(D.meta.aviso)} · Referência: ${hesc(D.meta.data_ref)}</div></header><main>
+      <header>${(document.querySelector(".marcas") || { outerHTML: "" }).outerHTML}<h1>${hesc(m.n)} (${hesc(UF_NOME[m.uf])}) — Selo UNICEF 2025-2028</h1><div class="sit">Situação na simulação: ${hesc(sitMunicipio(m))}</div><div class="m">${hesc(D.meta.aviso)} · Referência: ${hesc(D.meta.data_ref)}</div>${SEL.so ? `<div class="m"><b>Recorte: ${hesc(recorteTxt())}</b></div>` : ""}</header><main>
       <div class="chips">${resumo}</div>
       <h2 class="feitas">✓ Entregas feitas (${feitas.length})</h2>${feitas.length ? `<table class="feitas"><colgroup><col class="c1"><col class="cdd"><col class="c2"><col><col class="c4">${comData ? '<col class="c5">' : ""}</colgroup><thead><tr><th>Prazo</th><th>Dados do dia</th><th>Área</th><th>Atividade</th><th>Registro</th>${comData ? "<th>Entregue em</th>" : ""}</tr></thead><tbody>${feitas.map(linhaFeita).join("")}</tbody></table>` : "<p>Nenhuma entrega registrada até agora.</p>"}
       <h2 class="prox">→ Próximas entregas (${proxJan.length})</h2><p class="resumo">Atividades das duas próximas janelas de entrega${JANELAS.length ? " (" + JANELAS.map(fmtData).join(" e ") + ")" : ""}, organizadas por data.</p>${porData(proxJan) || "<p class=\"resumo\">Não há entregas nas próximas janelas.</p>"}
@@ -170,6 +198,47 @@
     abrirRelatorio("relatorio_" + m.n.replace(/\s+/g, "_") + "_" + m.uf + ".html", doc);
   }
   $("b-relatorio").onclick = () => relatorioMunicipio(D.mun[estado.cod]);
+
+  // ---------- Primeira folha para imprimir: a ficha e a Visão geral do painel numa folha A4 (gestor, 16/12/2026) ----------
+  // Mesmas entregas, cores e ordem da aba Visão geral na tela (e o mesmo recorte das selecionadas, se ligado)
+  function folhaMunicipio(m) {
+    const regs = D.entregas.map((e, i) => registro(m, i)), lista = listaGeral(regs);
+    const cont = {}; regs.forEach((r, i) => { if (visivel(i)) cont[r.cor] = (cont[r.cor] || 0) + 1; });
+    const legenda = ORDEM.filter((c) => cont[c]).map((c) => `<div class="leg" style="--c:${COR_HEX[c]}"><b>${cont[c]}</b><span>${hesc(COR[c].nome)}</span></div>`).join("");
+    const cartao = (i) => { const e = D.entregas[i], r = regs[i], d = e.iso ? dias(e.iso) : null;
+      const quando = d == null ? "" : d < 0 ? "prazo encerrado" : d === 0 ? "vence hoje" : "faltam " + d + " dias";
+      const rot = [r.rot ? "“" + r.rot + "”" : "", r.obs].filter(Boolean).join(" · ");
+      const ca = (AREAS[e.area] || {}).cor || "#898781";
+      return `<div class="q" style="--c:${COR_HEX[r.cor]}"><div class="st"><b>${COR[r.cor].ic}</b>${hesc(COR[r.cor].nome)}</div><div class="nm">${hesc(e.nome)}</div>${rot ? `<div class="rt">${hesc(rot)}</div>` : ""}<div class="pe"><span class="ar" style="border-color:${ca}">${hesc(e.area)}</span><span class="pz">${hesc(fmtData(e.iso))}<small>${hesc(quando)}</small></span></div></div>`; };
+    const doc = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Primeira folha — ${hesc(m.n)} (${hesc(m.uf)})</title><style>
+      @page{size:A4 landscape;margin:9mm} *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#0b0b0b;margin:0;background:#fff;font-size:11px}
+      header{background:linear-gradient(120deg,#82d1ef,#bfe7f7);padding:10px 16px;border-radius:0 0 12px 12px} header h1{margin:0;font-size:18px}
+      header .linha{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-top:5px} header .sit{font-size:11.5px;font-weight:600;background:#fff;border-radius:999px;padding:2px 10px} header .m{font-size:10.5px;color:#2b4a57}
+      header .marcas img{max-height:28px}
+      main{padding:6px 2px 0} .legenda{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+      .leg{display:flex;align-items:center;gap:6px;border-left:4px solid var(--c);background:#f2f1ed;border-radius:6px;padding:3px 9px 3px 7px;font-weight:600} .leg b{font-size:15px}
+      h2{font-size:13.5px;margin:4px 0 6px} .recorte{font-size:11px;font-weight:600;margin:0 0 6px}
+      .grade{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+      .q{display:flex;flex-direction:column;gap:2px;border:1.3px solid var(--c);border-radius:7px;padding:5px 6px;background:color-mix(in srgb,var(--c) 16%,#fff);break-inside:avoid}
+      .q .st{display:flex;align-items:center;gap:5px;font-weight:700;font-size:10.5px} .q .st b{width:15px;height:15px;border-radius:50%;background:var(--c);display:inline-flex;align-items:center;justify-content:center;font-size:9px}
+      .q .nm{font-size:10.5px;line-height:1.3;flex:1} .q .rt{font-size:9.5px;color:#52514e;overflow-wrap:anywhere}
+      .q .pe{display:flex;justify-content:space-between;align-items:baseline;gap:6px;font-size:10px} .q .ar{font-weight:700;border:1px solid;border-radius:4px;padding:0 5px;background:#fff}
+      .q .pz{font-weight:600;text-align:right;font-variant-numeric:tabular-nums} .q .pz small{display:block;font-weight:400;color:#52514e;font-size:9px}
+      .aviso{font-size:9.5px;color:#52514e;margin-top:8px} .vazio{font-size:12px;color:#52514e}
+      .barra{position:sticky;top:0;background:#f9f9f7;padding:8px 16px;border-bottom:1px solid #e1e0d9;z-index:1}
+      .barra button{font:inherit;font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid #1cabe2;background:#fff;cursor:pointer}
+      .folha{width:1054px;margin:0 auto;transform-origin:top left} @media print{.barra{display:none} .folha{margin:0}}
+      </style></head><body><div class="barra"><button onclick="print()">🖨 Imprimir / salvar em PDF</button></div>
+      <div class="folha" id="folha"><header>${(document.querySelector(".marcas") || { outerHTML: "" }).outerHTML}<h1>${hesc(m.n)} (${hesc(UF_NOME[m.uf])}) — Selo UNICEF 2025-2028</h1><div class="linha"><span class="sit">Situação na simulação: ${hesc(sitMunicipio(m))}</span><span class="m">${hesc(D.meta.aviso)} · Referência: ${hesc(D.meta.data_ref)}</span></div></header><main>
+      <div class="legenda">${legenda}</div>
+      <h2>Visão geral das atividades</h2>${SEL.so ? `<p class="recorte">Recorte: ${hesc(recorteTxt())}</p>` : ""}
+      ${lista.length ? `<div class="grade">${lista.map(cartao).join("")}</div>` : '<p class="vazio">Nenhuma atividade com dado ou nas próximas janelas.</p>'}
+      <p class="aviso">${SEL.so ? "" : "Em ordem de prazo; as de prazo a mais de 3 meses e as de prazo futuro sem nenhum dado não aparecem nesta folha. "}${hesc(D.meta.rodape)}</p></main></div>
+      <script>(function(){var f=document.getElementById("folha"),h=f.scrollHeight,z=Math.max(0.6,Math.min(1,725/h));if(z<1)f.style.zoom=z;})();<\/script></body></html>`;
+    abrirRelatorio("primeira_folha_" + m.n.replace(/\s+/g, "_") + "_" + m.uf + ".html", doc);
+  }
+  $("b-folha").onclick = () => folhaMunicipio(D.mun[estado.cod]);
 
     // ---------- Exportação .xlsx (zip sem compressão, sem bibliotecas) ----------
   const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -330,18 +399,20 @@
   const marcarUf = () => { for (const b of document.querySelectorAll("#f-uf button")) b.setAttribute("aria-pressed", String(b.dataset.uf === estado.uf)); };
   for (const b of document.querySelectorAll("#f-uf button")) b.onclick = () => { if (estado.uf === b.dataset.uf) return; estado.uf = b.dataset.uf; estado.cod = null; marcarUf(); preencherMunicipios(); irPara(estado.cod); };
   $("f-mun").addEventListener("change", (e) => irPara(e.target.value));
-  function irPara(c) { estado.cod = c; try { history.replaceState(null, "", "#m" + c); } catch (e) {} render(); }
+  function irPara(c) { estado.cod = c; carregarSel(c); try { history.replaceState(null, "", "#m" + c); } catch (e) {} render(); }
 
   // ---------- Quadros da visão geral ----------
   function quadro(m, i, r) {
     const e = D.entregas[i], d = e.iso ? dias(e.iso) : null;
     const quando = d == null ? "" : d < 0 ? "prazo encerrado" : d === 0 ? "vence hoje" : "faltam " + d + " dias";
-    const q = el("button", { type: "button", class: "quadro", style: `--cor:var(--c-${r.cor})`, "aria-expanded": "false" },
+    const q = el("button", { type: "button", class: "quadro" + (selecionada(i) ? " sel" : ""), style: `--cor:var(--c-${r.cor})`, "aria-expanded": "false", "aria-pressed": SEL.modo ? String(selecionada(i)) : null },
+      marcaSel(),
       el("span", { class: "q-st" }, bolinha(r.cor), COR[r.cor].nome),
       el("span", { class: "q-nome" }, e.nome),
       r.rot || r.obs ? el("span", { class: "q-rot" }, [r.rot ? "“" + r.rot + "”" : "", r.obs].filter(Boolean).join(" · ")) : null,
       el("span", { class: "q-pe" }, el("span", { class: "q-area" }, e.area), el("span", { class: "q-prazo" }, fmtData(e.iso), el("small", null, quando))));
     q.onclick = () => {
+      if (SEL.modo) return alternarSel(i);
       const lq = $("l-quadros"), aberto = lq.querySelector(".quadro-det");
       const eraEste = aberto && aberto.dataset.i === String(i);
       if (aberto) { aberto.remove(); lq.querySelectorAll(".quadro[aria-expanded=true]").forEach((x) => x.setAttribute("aria-expanded", "false")); }
@@ -365,20 +436,39 @@
   $("t-geral").onclick = () => mostrarVista("geral");
   $("t-area").onclick = () => mostrarVista("area");
 
+  // ---------- Controles da seleção ----------
+  function desenharTratar() {
+    const n = SEL.ids.size;
+    document.body.classList.toggle("selecionando", SEL.modo);
+    $("b-selecionar").setAttribute("aria-pressed", String(SEL.modo));
+    $("b-selecionar").textContent = SEL.modo ? "✓ Concluir seleção" : "☑ Selecionar entregas";
+    $("n-sel").textContent = n; $("b-so-sel").disabled = !n; $("b-limpar").disabled = !n;
+    $("b-so-sel").setAttribute("aria-pressed", String(SEL.so));
+    $("n-tratar").textContent = SEL.modo
+      ? "Clique nos quadros (Visão geral) ou nas atividades (Por área) para marcar ou desmarcar. As de prazo a mais de 3 meses estão na aba Por área. A seleção fica guardada neste navegador, para este município."
+      : SEL.so ? "Mostrando só as " + recorteTxt() + ". A ficha, as duas abas e os dois botões de impressão seguem este recorte; a situação e os pontos não mudam."
+      : n ? n + " selecionada" + (n === 1 ? "" : "s") + ". Ligue “Mostrar só as selecionadas” para ver e imprimir só elas." : "Selecione as entregas que serão tratadas com o município para ver e imprimir só elas.";
+  }
+  $("b-selecionar").onclick = () => { SEL.modo = !SEL.modo; render(); };
+  $("b-so-sel").onclick = () => { if (!SEL.ids.size) return; SEL.so = !SEL.so; render(); };
+  $("b-limpar").onclick = () => { SEL.ids.clear(); SEL.so = false; guardarSel(estado.cod); render(); };
+
   // ---------- Desenho ----------
   function render() {
     const m = D.mun[estado.cod];
     $("m-nome").textContent = m.n + " (" + UF_NOME[m.uf] + ")";
     $("m-sit").textContent = ""; $("m-sit").append(chip(sitMunicipio(m)));
     const regs = D.entregas.map((e, i) => registro(m, i));
-    const cont = {}; for (const r of regs) cont[r.cor] = (cont[r.cor] || 0) + 1;
+    const cont = {}; regs.forEach((r, i) => { if (visivel(i)) cont[r.cor] = (cont[r.cor] || 0) + 1; });
+    desenharTratar();
     const lg = $("m-legenda"); lg.textContent = "";
     for (const c of ORDEM) lg.append(el("div", { class: "leg", style: `--cor:var(--c-${c})` }, el("div", { class: "n" }, cont[c] || 0), el("div", { class: "t" }, COR[c].nome), el("div", { class: "d" }, COR[c].d)));
 
     // Visão geral: um quadro por atividade, na cor da situação, em ordem de prazo; sem as de prazo futuro sem dado
     const lq = $("l-quadros"); lq.textContent = "";
-    const naGeral = D.entregas.map((e, i) => i).filter((i) => regs[i].cor !== "cinza")
-      .sort((a, b) => (D.entregas[a].iso || "9999").localeCompare(D.entregas[b].iso || "9999") || a - b);
+    const naGeral = listaGeral(regs);
+    if (!$("n-geral").dataset.padrao) $("n-geral").dataset.padrao = $("n-geral").textContent;
+    $("n-geral").textContent = SEL.so ? "Só as " + recorteTxt() + ", em ordem de prazo, inclusive as de prazo a mais de 3 meses escolhidas na aba Por área. Clique num quadro para ver o detalhe." : $("n-geral").dataset.padrao;
     for (const i of naGeral) lq.append(quadro(m, i, regs[i]));
     if (!naGeral.length) lq.append(el("div", { class: "nota" }, "Nenhuma atividade com dado ou nas próximas janelas."));
 
@@ -387,11 +477,13 @@
     for (const iso of JANELAS) {
       const d = dias(iso);
       lp.append(el("div", { class: "grupo-data" }, "Até " + fmtData(iso), el("span", { class: "dias" }, d === 0 ? "vence hoje" : "faltam " + d + " dias")));
-      for (const i of D.entregas.map((e, k) => k).filter((k) => D.entregas[k].iso === iso)) lp.append(linhaEntrega(m, i, true));
+      const daJanela = D.entregas.map((e, k) => k).filter((k) => D.entregas[k].iso === iso && visivel(k));
+      for (const i of daJanela) lp.append(linhaEntrega(m, i, true));
+      if (!daJanela.length) lp.append(el("p", { class: "nota" }, "Nenhuma entrega selecionada nesta janela."));
     }
     const ab = $("l-areas"); const abertas = new Set([...ab.querySelectorAll("details.area[open]")].map((d) => d.dataset.area)); ab.textContent = "";
     for (const a of D.areas) {
-      const idxs = D.entregas.map((e, i) => i).filter((i) => D.entregas[i].area === a.id);
+      const idxs = D.entregas.map((e, i) => i).filter((i) => D.entregas[i].area === a.id && visivel(i));
       if (!idxs.length) continue;
       const s = m.s[a.id];
       const faixa = el("span", { class: "faixa", "aria-hidden": "true" }, ...idxs.map((i) => el("i", { style: `--cor:var(--c-${regs[i].cor})`, title: D.entregas[i].nome + " — " + COR[regs[i].cor].nome + " · prazo " + fmtData(D.entregas[i].iso) })));
@@ -430,6 +522,6 @@
   // Início: município do endereço (#m<código IBGE>) ou o primeiro do Maranhão
   const doHash = /^#m(\d{7})$/.exec(location.hash || "");
   if (doHash && D.mun[doHash[1]]) { estado.cod = doHash[1]; estado.uf = D.mun[estado.cod].uf; }
-  marcarUf(); preencherMunicipios(); render();
-  window.addEventListener("hashchange", () => { const h = /^#m(\d{7})$/.exec(location.hash); if (h && D.mun[h[1]] && h[1] !== estado.cod) { estado.cod = h[1]; estado.uf = D.mun[h[1]].uf; marcarUf(); preencherMunicipios(); render(); } });
+  marcarUf(); preencherMunicipios(); carregarSel(estado.cod); render();
+  window.addEventListener("hashchange", () => { const h = /^#m(\d{7})$/.exec(location.hash); if (h && D.mun[h[1]] && h[1] !== estado.cod) { estado.cod = h[1]; estado.uf = D.mun[h[1]].uf; marcarUf(); preencherMunicipios(); carregarSel(estado.cod); render(); } });
 })();

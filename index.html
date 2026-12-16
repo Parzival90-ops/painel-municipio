@@ -58,6 +58,25 @@ button:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visib
 .imprimir:hover { background: var(--surface-2); }
 @media (max-width: 600px) { .imprimir { margin-left: 0; width: 100%; } }
 .ficha-topo .nome { font-size: 24px; font-weight: 700; }
+.botoes-imp { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.botoes-imp .imprimir { margin-left: 0; }
+@media (max-width: 600px) { .botoes-imp { margin-left: 0; width: 100%; } }
+/* entregas para tratar com o município: seleção guardada neste navegador, por município */
+.tratar { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--grid); }
+.tratar > strong { font-size: 13.5px; }
+.tratar button { font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 5px 11px; }
+.tratar button:hover:not(:disabled) { border-color: var(--accent); }
+.tratar button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.tratar button:disabled { opacity: .45; cursor: default; }
+.tratar .nota { margin: 0; flex-basis: 100%; }
+.marca-sel { display: none; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 0 8px; background: var(--text-primary); color: var(--page); white-space: nowrap; }
+.sel .marca-sel { display: inline-block; }
+body.selecionando .quadro, body.selecionando details.ent > summary { cursor: copy; }
+body.selecionando .quadro:not(.sel) { opacity: .62; }
+body.selecionando details.ent:not(.sel) > summary { opacity: .62; }
+.quadro.sel { box-shadow: 0 0 0 3px var(--text-primary); }
+.quadro .marca-sel { position: absolute; top: 8px; right: 8px; }
+details.ent.sel > summary { box-shadow: inset -4px 0 0 var(--text-primary); }
 .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px 2px 3px; background: var(--surface-1); white-space: nowrap; }
 .ic { display: inline-flex; width: 18px; height: 18px; border-radius: 50%; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #0b0b0b; flex: none; }
 .ic[style*="s-inviavel"] { color: #fff !important; }  /* ✕ branco sobre o vinho de Dificuldades na entrega */
@@ -148,8 +167,15 @@ footer { max-width: 1080px; margin: 0 auto; padding-block: 0 28px; padding-left:
   </section>
 
   <section class="card" id="ficha">
-    <div class="ficha-topo"><span class="nome" id="m-nome"></span><span id="m-sit"></span><button type="button" class="imprimir" id="b-relatorio">🖨 Imprimir relatório do município</button></div>
+    <div class="ficha-topo"><span class="nome" id="m-nome"></span><span id="m-sit"></span><span class="botoes-imp"><button type="button" class="imprimir" id="b-folha">🖨 Imprimir primeira folha</button><button type="button" class="imprimir" id="b-relatorio">🖨 Imprimir relatório do município</button></span></div>
     <div class="legenda" id="m-legenda"></div>
+    <div class="tratar" role="group" aria-label="Entregas para tratar com o município">
+      <strong>Entregas para tratar com o município</strong>
+      <button type="button" id="b-selecionar" aria-pressed="false">☑ Selecionar entregas</button>
+      <button type="button" id="b-so-sel" aria-pressed="false">Mostrar só as selecionadas (<span id="n-sel">0</span>)</button>
+      <button type="button" id="b-limpar">Limpar seleção</button>
+      <p class="nota" id="n-tratar"></p>
+    </div>
   </section>
 
   <div class="abas" role="group" aria-label="Forma de ver as atividades">
@@ -158,7 +184,7 @@ footer { max-width: 1080px; margin: 0 auto; padding-block: 0 28px; padding-left:
 
   <section class="card" id="v-geral">
     <h2 style="margin:0 0 4px;font-size:17px">Visão geral das atividades</h2>
-    <p class="nota" style="margin:0 0 12px">Todas as atividades já feitas, aguardando, com dificuldades na entrega e as das duas próximas janelas, em ordem de prazo, sem separar por área. As de prazo a mais de 3 meses (com ou sem sinalização) e as de prazo futuro sem nenhum dado não aparecem aqui; o “OK” antes do prazo aparece como aguardando validação. Clique num quadro para ver o detalhe.</p>
+    <p class="nota" id="n-geral" style="margin:0 0 12px">Todas as atividades já feitas, aguardando, com dificuldades na entrega e as das duas próximas janelas, em ordem de prazo, sem separar por área. As de prazo a mais de 3 meses (com ou sem sinalização) e as de prazo futuro sem nenhum dado não aparecem aqui; o “OK” antes do prazo aparece como aguardando validação. Clique num quadro para ver o detalhe.</p>
     <div class="quadros" id="l-quadros"></div>
   </section>
 
@@ -180,7 +206,7 @@ footer { max-width: 1080px; margin: 0 auto; padding-block: 0 28px; padding-left:
 <script>
 fetch("dados.json?t=" + Date.now(), { cache: "no-store" })
   .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
-  .then((t) => { document.getElementById("dados").textContent = t; const s = document.createElement("script"); s.src = "app.js?v=6137b941c2"; document.body.append(s); })
+  .then((t) => { document.getElementById("dados").textContent = t; const s = document.createElement("script"); s.src = "app.js?v=505d75c913"; document.body.append(s); })
   .catch((e) => { document.querySelector("main").innerHTML = '<section class="card"><p>Não foi possível carregar os dados do painel (' + e.message + '). Recarregue a página.</p></section>'; });
 </script>
 </body>
