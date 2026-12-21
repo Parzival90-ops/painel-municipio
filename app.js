@@ -57,14 +57,17 @@
   function registroBase(m, i) {
     const e = D.entregas[i], r = m.e[i], vencida = !!(e.iso && e.iso < HOJE);
     if (!vencida && foraDaTrava(e)) {
-      const t = r === -1 || D.rotulos[r[0]][1] === "vazio" ? "" : D.rotulos[r[0]][0];
+      const t = r === -1 ? "" : D.rotulos[r[0]][0];   // "vazio" com texto = "Devolvida sem nota" (ADR 0132 adendo 2)
       return { cor: "cinza", rot: t, data: r === -1 ? "" : r[1], obs: "prazo a mais de 3 meses: aparece a partir de " + fmtData(new Date(Date.parse(e.iso) - JANELA_DIAS * 864e5).toISOString().slice(0, 10)) };
     }
     if (r === -1 || D.rotulos[r[0]][1] === "vazio") {
       const semCol = r === -1 || (vencida && D.nao_acompanhadas[m.uf].includes(e.id));
+      // "Devolvida sem nota" (PCJ): rótulo próprio com os parâmetros da célula vazia; o nome aparece (gestor, 21/12/2026, ADR 0132)
+      const dev = r === -1 ? "" : D.rotulos[r[0]][0];
+      const obsDev = "o município enviou na PCJ e o especialista devolveu sem nota (não alcançou os critérios)";
       // "Não": vencida, vazia, com fonte aplicada (coluna acompanhada e fora de sem_fonte) = zero (gestor, 30/11/2026; ADR 0051)
-      if (vencida && !semCol && !SEM_FONTE[e.sf]) return { cor: "vermelho", rot: "Não", pts: 0, data: r[1], obs: "prazo encerrado, sem entrega identificada" };
-      return { cor: vencida ? "amarelo" : naJanela(e) ? "azulclaro" : "cinza", rot: "", data: r === -1 ? "" : r[1], obs: vencida ? (semCol ? "não acompanhada pela planilha" : "sem registro na planilha") : "" };
+      if (vencida && !semCol && !SEM_FONTE[e.sf]) return { cor: "vermelho", rot: dev || "Não", pts: 0, data: r[1], obs: dev ? "prazo encerrado; " + obsDev : "prazo encerrado, sem entrega identificada" };
+      return { cor: vencida ? "amarelo" : naJanela(e) ? "azulclaro" : "cinza", rot: dev, data: r === -1 ? "" : r[1], obs: vencida ? (semCol ? "não acompanhada pela planilha" : "sem registro na planilha") : dev ? obsDev + "; ajustar e reenviar" : "" };
     }
     const [t, st, pts] = D.rotulos[r[0]];
     if ((st === "ok" || st === "parcial") && !vencida)
